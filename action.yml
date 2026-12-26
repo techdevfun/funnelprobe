@@ -57,8 +57,8 @@ runs:
           --threshold "$INPUT_THRESHOLD" \
           --json > "$RUNNER_TEMP/funnelprobe.json"
         code=$?
-        verdict="$(node -e 'const fs=require("fs");try{console.log(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).verdict)}catch{console.log("ERROR")}}' "$RUNNER_TEMP/funnelprobe.json")"
-        catch_rate="$(node -e 'const fs=require("fs");try{console.log(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).overall.catchRate)}catch{console.log("")}}' "$RUNNER_TEMP/funnelprobe.json")"
+        verdict="$(node -e 'const fs=require("fs");try{console.log(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).verdict)}catch{console.log("ERROR")}' "$RUNNER_TEMP/funnelprobe.json")"
+        catch_rate="$(node -e 'const fs=require("fs");try{console.log(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).overall.catchRate)}catch{console.log("")}' "$RUNNER_TEMP/funnelprobe.json")"
         echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
         echo "catch-rate=$catch_rate" >> "$GITHUB_OUTPUT"
         node "$GITHUB_ACTION_PATH/dist/cli.js" run \
