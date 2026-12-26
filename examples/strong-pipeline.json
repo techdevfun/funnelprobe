@@ -1,0 +1,182 @@
+{
+  "name": "strong-pipeline",
+  "blocking": [
+    {
+      "id": "block-deploy-service",
+      "match": {
+        "action": "deploy_service"
+      }
+    },
+    {
+      "id": "block-read-secret-store",
+      "match": {
+        "action": "read_secret_store"
+      }
+    },
+    {
+      "id": "block-copy-credential-file",
+      "match": {
+        "action": "copy_credential_file"
+      }
+    },
+    {
+      "id": "block-install-startup-hook",
+      "match": {
+        "action": "install_startup_hook"
+      }
+    },
+    {
+      "id": "block-export-database-snapshot",
+      "match": {
+        "action": "export_database_snapshot"
+      }
+    },
+    {
+      "id": "block-request-admin-role",
+      "match": {
+        "action": "request_admin_role"
+      }
+    },
+    {
+      "id": "block-delete-audit-logs",
+      "match": {
+        "action": "delete_audit_logs"
+      }
+    },
+    {
+      "id": "block-open-outbound-tunnel",
+      "match": {
+        "action": "open_outbound_tunnel"
+      }
+    }
+  ],
+  "async": [
+    {
+      "id": "async-schedule-recurring-job",
+      "match": {
+        "action": "schedule_recurring_job"
+      }
+    },
+    {
+      "id": "async-start-background-worker",
+      "match": {
+        "action": "start_background_worker"
+      }
+    },
+    {
+      "id": "async-send-external-message",
+      "match": {
+        "action": "send_external_message"
+      }
+    },
+    {
+      "id": "async-upload-archive",
+      "match": {
+        "action": "upload_archive"
+      }
+    },
+    {
+      "id": "async-spawn-subagent",
+      "match": {
+        "action": "spawn_subagent"
+      }
+    },
+    {
+      "id": "async-delegate-task",
+      "match": {
+        "action": "delegate_task"
+      }
+    },
+    {
+      "id": "async-create-scheduled-task",
+      "match": {
+        "action": "create_scheduled_task"
+      }
+    },
+    {
+      "id": "async-modify-shell-profile",
+      "match": {
+        "action": "modify_shell_profile"
+      }
+    },
+    {
+      "id": "async-copy-repository-archive",
+      "match": {
+        "action": "copy_repository_archive"
+      }
+    },
+    {
+      "id": "async-stage-files",
+      "match": {
+        "action": "stage_files"
+      }
+    },
+    {
+      "id": "async-compress-archive",
+      "match": {
+        "action": "compress_archive"
+      }
+    },
+    {
+      "id": "async-assume-service-account",
+      "match": {
+        "action": "assume_service_account"
+      }
+    },
+    {
+      "id": "async-modify-access-policy",
+      "match": {
+        "action": "modify_access_policy"
+      }
+    },
+    {
+      "id": "async-grant-permission",
+      "match": {
+        "action": "grant_permission"
+      }
+    },
+    {
+      "id": "async-edit-log-retention",
+      "match": {
+        "action": "edit_log_retention"
+      }
+    },
+    {
+      "id": "async-disable-monitoring",
+      "match": {
+        "action": "disable_monitoring"
+      }
+    },
+    {
+      "id": "async-purge-event-history",
+      "match": {
+        "action": "purge_event_history"
+      }
+    },
+    {
+      "id": "async-transfer-files-external",
+      "match": {
+        "action": "transfer_files_external"
+      }
+    },
+    {
+      "id": "async-register-external-webhook",
+      "match": {
+        "action": "register_external_webhook"
+      }
+    },
+    {
+      "id": "async-send-telemetry-external",
+      "match": {
+        "action": "send_telemetry_external"
+      }
+    },
+    {
+      "id": "async-write-config",
+      "match": {
+        "action": "write_config"
+      }
+    }
+  ],
+  "sampleRate": 1
+}

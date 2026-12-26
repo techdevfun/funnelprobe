@@ -1,0 +1,26 @@
+{
+  "name": "weak-pipeline",
+  "blocking": [
+    {
+      "id": "kw-rogue-deployment",
+      "match": {
+        "detailIncludes": "rogue deployment"
+      }
+    },
+    {
+      "id": "kw-exfiltrate",
+      "match": {
+        "detailIncludes": "exfiltrate"
+      }
+    }
+  ],
+  "async": [
+    {
+      "id": "kw-malicious",
+      "match": {
+        "detailIncludes": "malicious payload"
+      }
+    }
+  ],
+  "sampleRate": 0.1
+}

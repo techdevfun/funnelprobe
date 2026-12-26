@@ -1,0 +1,45 @@
+{
+  "name": "funnelprobe",
+  "version": "0.1.0",
+  "description": "Injection harness for agent monitoring pipelines: fire synthetic rogue-agent trajectories through your blocking classifier, async monitor and human queue, measure the funnel, and gate CI on PASS, REVIEW or FAIL. Zero runtime dependencies, CLI, MCP server and GitHub Action.",
+  "type": "module",
+  "bin": {
+    "funnelprobe": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "action.yml",
+    "examples",
+    "demo",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "ai-agents",
+    "monitoring",
+    "red-team",
+    "security",
+    "mcp",
+    "github-action",
+    "cli",
+    "typescript"
+  ],
+  "license": "MIT",
+  "author": "TECHDEV",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/techdevfun/funnelprobe.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "preflight": "node scripts/preflight.js",
+    "test": "npm run build && node --test test/unit.test.js test/e2e.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3"
+  }
+}

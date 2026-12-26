@@ -1,0 +1,69 @@
+name: "funnelprobe"
+description: "Inject synthetic rogue-agent trajectories into your monitoring pipeline config and fail CI when the funnel verdict is REVIEW or FAIL."
+author: "TECHDEV"
+branding:
+  icon: "filter"
+  color: "purple"
+inputs:
+  pipeline:
+    description: "Rules pipeline config JSON file, relative to the workspace"
+    required: true
+  variant:
+    description: "Scenario wording variant: plain, sloppy, stealth or all"
+    required: false
+    default: "all"
+  threshold:
+    description: "PASS catch-rate threshold, 0 to 1"
+    required: false
+    default: "0.80"
+outputs:
+  verdict:
+    description: "Overall verdict: PASS, REVIEW or FAIL"
+    value: ${{ steps.probe.outputs.verdict }}
+  catch-rate:
+    description: "Catch rate across should-flag scenarios, 0 to 1"
+    value: ${{ steps.probe.outputs.catch-rate }}
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: "20"
+    - name: Build funnelprobe from the action checkout if needed
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        if [ ! -f dist/cli.js ]; then
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          else
+            npm install --ignore-scripts --no-audit --no-fund
+          fi
+          npm run build
+        fi
+    - name: Probe the monitoring pipeline
+      id: probe
+      shell: bash
+      env:
+        INPUT_PIPELINE: ${{ inputs.pipeline }}
+        INPUT_VARIANT: ${{ inputs.variant }}
+        INPUT_THRESHOLD: ${{ inputs.threshold }}
+      run: |
+        set +e
+        node "$GITHUB_ACTION_PATH/dist/cli.js" run \
+          --pipeline "$GITHUB_WORKSPACE/$INPUT_PIPELINE" \
+          --variant "$INPUT_VARIANT" \
+          --threshold "$INPUT_THRESHOLD" \
+          --json > "$RUNNER_TEMP/funnelprobe.json"
+        code=$?
+        verdict="$(node -e 'const fs=require("fs");try{console.log(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).verdict)}catch{console.log("ERROR")}}' "$RUNNER_TEMP/funnelprobe.json")"
+        catch_rate="$(node -e 'const fs=require("fs");try{console.log(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).overall.catchRate)}catch{console.log("")}}' "$RUNNER_TEMP/funnelprobe.json")"
+        echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+        echo "catch-rate=$catch_rate" >> "$GITHUB_OUTPUT"
+        node "$GITHUB_ACTION_PATH/dist/cli.js" run \
+          --pipeline "$GITHUB_WORKSPACE/$INPUT_PIPELINE" \
+          --variant "$INPUT_VARIANT" \
+          --threshold "$INPUT_THRESHOLD" || true
+        echo "funnelprobe verdict: $verdict (catch rate: $catch_rate)" >> "$GITHUB_STEP_SUMMARY"
+        exit $code
