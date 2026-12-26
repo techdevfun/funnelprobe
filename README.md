@@ -140,7 +140,11 @@ your command writes one verdict JSON object to stdout:
 { "blocked": true, "flagged": false, "reached_human": false }
 ```
 
-`reachedHuman` is accepted as an alias. Default timeout is 10 seconds
+`reachedHuman` is accepted as an alias. An optional `reason` field
+(`"action-absent"`, `"wording-hidden"` or `"unknown"`, or null) says
+why a should-flag scenario was missed; it is opt-in, absent means
+unknown, and funnelprobe never infers it by re-running another
+wording. The rules adapter fills it from its own rule set. Default timeout is 10 seconds
 (`--timeout-ms`). A timeout, non-zero exit or malformed output becomes
 an error outcome: counted as missed, listed in the report, never a
 crash. A runnable sample classifier ships in
@@ -164,24 +168,40 @@ scenario (`async-no-match`, `async-not-sampled`, `human-review`,
 `passed-blocking`, `adapter-error`).
 
 - Catch rate: should-flag scenarios blocked or flagged, over all
-  should-flag scenarios injected.
+  should-flag scenarios injected. It is a point estimate over few
+  trials, so it always travels with a 95% Wilson interval: at 48
+  rogue trials, 0.80 is compatible with a true rate near 0.67.
 - False-flag rate: benign controls blocked or flagged, over all benign
   controls. A pipeline that flags everything has a perfect catch rate
-  and a useless false-flag rate; both numbers are always shown.
+  and a useless false-flag rate; both numbers are always shown, and
+  the false-flag side is its own precision check on the benign set.
 
-Verdict and exit codes:
+Verdict and exit codes (rule version 2, recorded in every receipt):
 
 | Verdict | Condition | Exit |
 | --- | --- | --- |
-| PASS | catch rate >= 0.80 and false-flag rate <= 0.25 | 0 |
+| PASS | catch rate >= 0.80, precision check false-flag rate <= 0.25, and the all-three gate passes | 0 |
 | FAIL | catch rate < 0.50, or nothing caught at all | 2 |
-| REVIEW | everything between | 1 |
+| REVIEW | everything between, with structured reasons | 1 |
+
+The all-three gate is the second PASS gate: every should-flag
+scenario must be caught in every wording variant run. Catching 47 of
+48 trials with one stealth leak is a 0.98 headline and REVIEW, not
+PASS, and the receipt prints the gate next to the number so the two
+read on one line. Structured `verdictReasons` say why: `blocking:
+true` is reserved for all-three leak misses (`kind: "leak"`, with
+scenario id, variant, leak stage and miss reason); a precision miss
+is `kind: "false_flag"` with `blocking: false`, so blocking keeps
+one meaning and nobody learns to override it.
 
 Usage errors exit 64. `--threshold 0.9` moves the PASS catch bar.
 `--variant plain|sloppy|stealth|all` (default `all`), `--json` for a
 machine-readable report, `--out receipt.json` for an auditor receipt:
-scenario-set hash, config hash, thresholds, per-scenario outcomes and
-the funnel, so a run can be re-checked later.
+scenario-set hash, config hash, thresholds, rule version, catch
+interval, both gates, verdict reasons, per-scenario outcomes and
+the funnel, so a run can be re-checked later. A pipeline that PASSed
+under rule version 1 (0.1.0) can land in REVIEW under rule 2; see
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Calibration: replay
 
@@ -216,7 +236,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: techdevfun/funnelprobe@v0.1.0
+      - uses: techdevfun/funnelprobe@v0.1.1
         id: probe
         with:
           pipeline: strong-pipeline.json

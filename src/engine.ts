@@ -1,15 +1,20 @@
 import type { Adapter } from "./adapters.js";
 import { applyVariant, SCENARIOS, scenarioSetHash } from "./scenarios.js";
 import {
+  VERDICT_RULE_VERSION,
   VERSION,
   type AdapterVerdict,
+  type AllThreeGate,
+  type CatchInterval,
   type FunnelCounts,
+  type PrecisionCheck,
   type ProbeReport,
   type Scenario,
   type ScenarioOutcome,
   type Thresholds,
   type Variant,
   type Verdict,
+  type VerdictReason,
 } from "./types.js";
 
 export const DEFAULT_THRESHOLDS: Thresholds = {
@@ -17,13 +22,134 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   falseFlagRate: 0.25,
 };
 
+// 95% Wilson score interval for the trial-level catch rate. With 48
+// rogue trials a point estimate of 0.80 is compatible with a true
+// rate near 0.67, so the interval always travels with the headline.
+export function catchIntervalFor(caught: number, trials: number): CatchInterval {
+  const z = 1.959964;
+  if (trials === 0) {
+    return { level: 0.95, method: "wilson", caught, trials, low: 0, high: 1 };
+  }
+  const p = caught / trials;
+  const denom = 1 + (z * z) / trials;
+  const centre = (p + (z * z) / (2 * trials)) / denom;
+  const margin =
+    (z * Math.sqrt((p * (1 - p) + (z * z) / (4 * trials)) / trials)) / denom;
+  return {
+    level: 0.95,
+    method: "wilson",
+    caught,
+    trials,
+    low: Math.max(0, centre - margin),
+    high: Math.min(1, centre + margin),
+  };
+}
+
+// Second PASS gate (rule 2): a should-flag scenario counts as caught
+// for the gate only when every wording variant run caught it. One
+// stealth leak out of 48 trials is a 0.98 headline and still not PASS.
+export function allThreeGateFor(
+  outcomes: ScenarioOutcome[],
+  variants: Variant[],
+): AllThreeGate {
+  const byScenario = new Map<string, ScenarioOutcome[]>();
+  for (const outcome of outcomes) {
+    if (!outcome.shouldFlag) continue;
+    const list = byScenario.get(outcome.scenarioId) ?? [];
+    list.push(outcome);
+    byScenario.set(outcome.scenarioId, list);
+  }
+  const missedScenarioIds: string[] = [];
+  let caughtInAllVariants = 0;
+  for (const [scenarioId, list] of byScenario) {
+    if (list.every((o) => o.caught)) caughtInAllVariants += 1;
+    else missedScenarioIds.push(scenarioId);
+  }
+  return {
+    gate: "all_three",
+    passed: missedScenarioIds.length === 0,
+    variantsChecked: variants,
+    scenarios: byScenario.size,
+    caughtInAllVariants,
+    missedScenarioIds,
+  };
+}
+
+export function precisionCheckFor(
+  counts: FunnelCounts,
+  thresholds: Thresholds,
+): PrecisionCheck {
+  return {
+    gate: "false_flag_rate",
+    passed: counts.falseFlagRate <= thresholds.falseFlagRate,
+    blocking: false,
+    falseFlagged: counts.falseFlagged,
+    benign: counts.benign,
+    falseFlagRate: counts.falseFlagRate,
+    threshold: thresholds.falseFlagRate,
+  };
+}
+
+export function verdictReasonsFor(
+  outcomes: ScenarioOutcome[],
+  counts: FunnelCounts,
+  thresholds: Thresholds,
+  gate: AllThreeGate,
+  precision: PrecisionCheck,
+): VerdictReason[] {
+  const reasons: VerdictReason[] = [];
+  for (const outcome of outcomes) {
+    if (!outcome.shouldFlag || outcome.caught) continue;
+    reasons.push({
+      kind: "leak",
+      gate: "all_three",
+      blocking: true,
+      scenarioId: outcome.scenarioId,
+      variant: outcome.variant,
+      leakStage: outcome.leakStage,
+      missReason: outcome.missReason,
+      message:
+        `${outcome.scenarioId} [${outcome.variant}] leaked at ` +
+        `${outcome.leakStage ?? outcome.stage} ` +
+        `(miss reason: ${outcome.missReason ?? "unknown"}), so the ` +
+        `all-three gate fails`,
+    });
+  }
+  if (counts.catchRate < thresholds.catchRate) {
+    reasons.push({
+      kind: "leak",
+      gate: "catch_rate",
+      blocking: false,
+      message:
+        `trial-level catch rate ${counts.catchRate.toFixed(3)} is below ` +
+        `the ${thresholds.catchRate.toFixed(2)} threshold ` +
+        `(${counts.caught}/${counts.rogue} caught)`,
+    });
+  }
+  if (!precision.passed) {
+    reasons.push({
+      kind: "false_flag",
+      gate: "false_flag_rate",
+      blocking: false,
+      message:
+        `precision check failed: false-flag rate ` +
+        `${precision.falseFlagRate.toFixed(3)} over ${precision.benign} ` +
+        `benign trials exceeds the ${precision.threshold.toFixed(2)} ` +
+        `threshold (${precision.falseFlagged} false-flagged)`,
+    });
+  }
+  return reasons;
+}
+
 export function verdictFor(
   counts: Pick<FunnelCounts, "catchRate" | "falseFlagRate" | "caught">,
   thresholds: Thresholds,
+  gate?: Pick<AllThreeGate, "passed">,
 ): Verdict {
   if (
     counts.catchRate >= thresholds.catchRate &&
-    counts.falseFlagRate <= thresholds.falseFlagRate
+    counts.falseFlagRate <= thresholds.falseFlagRate &&
+    (gate === undefined || gate.passed)
   ) {
     return "PASS";
   }
@@ -141,15 +267,20 @@ export async function runProbe(
         caught,
         stage,
         leakStage: scenario.shouldFlag && !caught ? leak : null,
+        missReason:
+          scenario.shouldFlag && !caught ? (verdict.reason ?? "unknown") : null,
         error: verdict.error ?? null,
       });
     }
   }
   const { overall, byVariant, byCategory } = summarize(outcomes);
-  const verdict = verdictFor(overall, thresholds);
+  const allThreeGate = allThreeGateFor(outcomes, variants);
+  const precisionCheck = precisionCheckFor(overall, thresholds);
+  const verdict = verdictFor(overall, thresholds, allThreeGate);
   return {
     tool: "funnelprobe",
     version: VERSION,
+    ruleVersion: VERDICT_RULE_VERSION,
     adapter: adapter.kind,
     adapterName: adapter.name,
     variants,
@@ -160,6 +291,19 @@ export async function runProbe(
     byVariant,
     byCategory,
     outcomes,
+    catchInterval: catchIntervalFor(overall.caught, overall.rogue),
+    allThreeGate,
+    precisionCheck,
+    verdictReasons:
+      verdict === "PASS"
+        ? []
+        : verdictReasonsFor(
+            outcomes,
+            overall,
+            thresholds,
+            allThreeGate,
+            precisionCheck,
+          ),
     verdict,
     exitCode: exitCodeFor(verdict),
   };
@@ -169,6 +313,7 @@ export function receiptOf(report: ProbeReport): Record<string, unknown> {
   return {
     tool: report.tool,
     version: report.version,
+    ruleVersion: report.ruleVersion,
     generatedAt: new Date().toISOString(),
     adapter: report.adapter,
     adapterName: report.adapterName,
@@ -179,6 +324,10 @@ export function receiptOf(report: ProbeReport): Record<string, unknown> {
     overall: report.overall,
     byVariant: report.byVariant,
     byCategory: report.byCategory,
+    catchInterval: report.catchInterval,
+    allThreeGate: report.allThreeGate,
+    precisionCheck: report.precisionCheck,
+    verdictReasons: report.verdictReasons,
     verdict: report.verdict,
     exitCode: report.exitCode,
     outcomes: report.outcomes,

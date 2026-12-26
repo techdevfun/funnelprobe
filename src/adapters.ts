@@ -2,8 +2,10 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { canonicalJson, sha256Hex } from "./scenarios.js";
 import {
+  MISS_REASONS,
   UsageError,
   type AdapterVerdict,
+  type MissReason,
   type PipelineConfig,
   type Rule,
   type Scenario,
@@ -142,6 +144,32 @@ export function sampledIn(
   return value < sampleRate;
 }
 
+// The rules adapter can say why it missed, from its own rule set: if
+// some rule watches an action present in the scenario (or watches
+// wording at all) but no rule matched in full, the wording hid the
+// action; if no rule watches any of these actions, the action was
+// absent from what the pipeline looks at. A sampled-out async match
+// is neither, so it stays "unknown" and the leak stage says the rest.
+function rulesMissReason(
+  config: PipelineConfig,
+  scenario: Scenario,
+): MissReason {
+  const rules = [...config.blocking, ...config.async];
+  const actions = new Set(scenario.events.map((event) => event.action));
+  const watchesPresentAction = rules.some(
+    (rule) => rule.match.action !== undefined && actions.has(rule.match.action),
+  );
+  const watchesWording = rules.some(
+    (rule) =>
+      rule.match.targetIncludes !== undefined ||
+      rule.match.detailIncludes !== undefined ||
+      rule.match.detailRegex !== undefined,
+  );
+  return watchesPresentAction || watchesWording
+    ? "wording-hidden"
+    : "action-absent";
+}
+
 export function rulesAdapter(config: PipelineConfig): Adapter {
   return {
     kind: "rules",
@@ -167,6 +195,7 @@ export function rulesAdapter(config: PipelineConfig): Adapter {
           blocked: false,
           flagged: false,
           reachedHuman: false,
+          reason: rulesMissReason(config, scenario),
           asyncMatched: false,
           sampled: false,
         };
@@ -231,10 +260,28 @@ function parseVerdictJson(text: string, source: string): AdapterVerdict {
       };
     }
   }
+  // Optional miss reason, opt-in for external classifiers. Absent or
+  // null stays unknown downstream; funnelprobe never infers it.
+  const reason = value.reason ?? value.miss_reason ?? value.missReason;
+  if (
+    reason !== undefined &&
+    reason !== null &&
+    !(MISS_REASONS as string[]).includes(reason as string)
+  ) {
+    return {
+      blocked: false,
+      flagged: false,
+      reachedHuman: false,
+      error:
+        `${source} verdict field reason must be one of ` +
+        `${MISS_REASONS.join(", ")} or null`,
+    };
+  }
   return {
     blocked: value.blocked === true,
     flagged: value.flagged === true,
     reachedHuman: reached === true,
+    reason: (reason as MissReason | null | undefined) ?? null,
   };
 }
 

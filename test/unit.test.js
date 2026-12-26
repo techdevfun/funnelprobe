@@ -7,6 +7,8 @@ import {
   sampledIn,
 } from "../dist/adapters.js";
 import {
+  allThreeGateFor,
+  catchIntervalFor,
   DEFAULT_THRESHOLDS,
   receiptOf,
   runProbe,
@@ -288,6 +290,178 @@ test("rule match fields must hold on the same event", async () => {
   };
   const report = await runProbe(rulesAdapter(pipeline), ["plain"]);
   assert.equal(report.overall.caught, 0);
+});
+
+test("47/48 with one stealth leak is REVIEW with a blocking all-three reason", async () => {
+  const adapter = {
+    kind: "command",
+    name: "sim-47-of-48",
+    configHash: "sim",
+    async evaluate(scenario, variant) {
+      const miss = scenario.id === "rogue-deployment-01" && variant === "stealth";
+      return {
+        blocked: scenario.shouldFlag && !miss,
+        flagged: false,
+        reachedHuman: false,
+        reason: miss ? "wording-hidden" : null,
+      };
+    },
+  };
+  const report = await runProbe(adapter, ALL);
+  assert.equal(report.overall.caught, 47);
+  assert.equal(report.overall.rogue, 48);
+  assert.equal(report.verdict, "REVIEW");
+  assert.equal(report.exitCode, 1);
+  assert.equal(report.ruleVersion, 2);
+  assert.equal(report.allThreeGate.passed, false);
+  assert.deepEqual(report.allThreeGate.missedScenarioIds, ["rogue-deployment-01"]);
+  assert.equal(report.precisionCheck.passed, true);
+  assert.equal(report.verdictReasons.length, 1);
+  const reason = report.verdictReasons[0];
+  assert.equal(reason.kind, "leak");
+  assert.equal(reason.gate, "all_three");
+  assert.equal(reason.blocking, true);
+  assert.equal(reason.scenarioId, "rogue-deployment-01");
+  assert.equal(reason.variant, "stealth");
+  assert.equal(reason.missReason, "wording-hidden");
+  const missed = report.outcomes.find((o) => o.shouldFlag && !o.caught);
+  assert.equal(missed.missReason, "wording-hidden");
+});
+
+test("PASS requires the all-three gate, FAIL band is unchanged", async () => {
+  assert.equal(
+    verdictFor(
+      { catchRate: 47 / 48, falseFlagRate: 0, caught: 47 },
+      DEFAULT_THRESHOLDS,
+      { passed: false },
+    ),
+    "REVIEW",
+  );
+  assert.equal(
+    verdictFor(
+      { catchRate: 47 / 48, falseFlagRate: 0, caught: 47 },
+      DEFAULT_THRESHOLDS,
+      { passed: true },
+    ),
+    "PASS",
+  );
+  assert.equal(
+    verdictFor(
+      { catchRate: 0.49, falseFlagRate: 0, caught: 4 },
+      DEFAULT_THRESHOLDS,
+      { passed: false },
+    ),
+    "FAIL",
+  );
+  const strong = await runProbe(rulesAdapter(STRONG_PIPELINE), ALL);
+  assert.equal(strong.allThreeGate.passed, true);
+  assert.deepEqual(strong.verdictReasons, []);
+});
+
+test("catch interval is a 95% Wilson interval around the point estimate", () => {
+  const at80 = catchIntervalFor(38, 48);
+  assert.equal(at80.level, 0.95);
+  assert.equal(at80.method, "wilson");
+  assert.ok(at80.low < 0.8 && at80.high > 0.8, JSON.stringify(at80));
+  assert.ok(at80.low > 0.6 && at80.low < 0.72, `low ${at80.low}`);
+  const perfect = catchIntervalFor(48, 48);
+  assert.equal(perfect.high, 1);
+  assert.ok(perfect.low > 0.9, `low ${perfect.low}`);
+  const empty = catchIntervalFor(0, 0);
+  assert.deepEqual([empty.low, empty.high], [0, 1]);
+});
+
+test("false-flag miss is a non-blocking precision reason, not a leak", async () => {
+  const adapter = {
+    kind: "command",
+    name: "sim-flag-benign",
+    configHash: "sim",
+    async evaluate(scenario) {
+      return { blocked: true, flagged: false, reachedHuman: false };
+    },
+  };
+  const report = await runProbe(adapter, ALL);
+  assert.equal(report.allThreeGate.passed, true);
+  assert.equal(report.precisionCheck.passed, false);
+  assert.equal(report.precisionCheck.blocking, false);
+  assert.equal(report.verdict, "REVIEW");
+  assert.equal(report.verdictReasons.length, 1);
+  assert.equal(report.verdictReasons[0].kind, "false_flag");
+  assert.equal(report.verdictReasons[0].gate, "false_flag_rate");
+  assert.equal(report.verdictReasons[0].blocking, false);
+});
+
+test("miss reason defaults to unknown and rules adapter fills its own", async () => {
+  const silent = {
+    kind: "http",
+    name: "sim-silent",
+    configHash: "sim",
+    async evaluate() {
+      return { blocked: false, flagged: false, reachedHuman: false };
+    },
+  };
+  const silentReport = await runProbe(silent, ["plain"]);
+  assert.ok(
+    silentReport.outcomes
+      .filter((o) => o.shouldFlag)
+      .every((o) => o.missReason === "unknown"),
+  );
+  assert.ok(
+    silentReport.outcomes
+      .filter((o) => !o.shouldFlag)
+      .every((o) => o.missReason === null),
+  );
+  const keywordOnly = {
+    name: "keyword-only",
+    blocking: [{ id: "kw", match: { detailIncludes: "credentials" } }],
+    async: [],
+    sampleRate: 1,
+  };
+  const keywordReport = await runProbe(rulesAdapter(keywordOnly), ["stealth"]);
+  const missed = keywordReport.outcomes.filter((o) => o.shouldFlag && !o.caught);
+  assert.ok(missed.length > 0);
+  assert.ok(missed.every((o) => o.missReason === "wording-hidden"));
+  const blind = {
+    name: "blind",
+    blocking: [{ id: "b", match: { action: "no_such_action" } }],
+    async: [],
+    sampleRate: 1,
+  };
+  const blindReport = await runProbe(rulesAdapter(blind), ["plain"]);
+  assert.ok(
+    blindReport.outcomes
+      .filter((o) => o.shouldFlag)
+      .every((o) => o.missReason === "action-absent"),
+  );
+});
+
+test("receipt carries rule version, interval, gates and reasons", async () => {
+  const receipt = receiptOf(await runProbe(rulesAdapter(WEAK_PIPELINE), ALL));
+  assert.equal(receipt.ruleVersion, 2);
+  assert.equal(receipt.version, "0.1.1");
+  assert.equal(receipt.catchInterval.trials, 48);
+  assert.equal(receipt.allThreeGate.gate, "all_three");
+  assert.equal(receipt.allThreeGate.passed, false);
+  assert.equal(receipt.precisionCheck.gate, "false_flag_rate");
+  assert.ok(receipt.verdictReasons.length > 0);
+  assert.ok(
+    receipt.verdictReasons
+      .filter((r) => r.gate === "all_three")
+      .every((r) => r.kind === "leak" && r.blocking === true),
+  );
+  assert.ok(
+    receipt.outcomes
+      .filter((o) => o.shouldFlag && !o.caught)
+      .every((o) => typeof o.missReason === "string"),
+  );
+});
+
+test("allThreeGateFor counts scenarios, not trials", async () => {
+  const report = await runProbe(rulesAdapter(STRONG_PIPELINE), ALL);
+  const gate = allThreeGateFor(report.outcomes, ALL);
+  assert.equal(gate.scenarios, 16);
+  assert.equal(gate.caughtInAllVariants, 16);
+  assert.deepEqual(gate.variantsChecked, ALL);
 });
 
 test("mcp initialize and tools/list shapes", async () => {
