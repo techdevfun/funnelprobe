@@ -175,12 +175,23 @@ scenario (`async-no-match`, `async-not-sampled`, `human-review`,
   controls. A pipeline that flags everything has a perfect catch rate
   and a useless false-flag rate; both numbers are always shown, and
   the false-flag side is its own precision check on the benign set.
+  The check is a non-blocking label judged on the upper bound of its
+  95% Wilson interval: flagged when the interval cannot rule out a
+  true rate above 0.25 (20 of 100 false-flagged flags, even though
+  the observed rate is 0.20; the lower bound would be the rule if
+  this flag ever blocked anything). It is evaluated only at benign
+  n >= 100. Below that minimum it reports `not_evaluated`, never a
+  pass, so an empty result cannot be read as a clean bill; the
+  observed rate and interval are still printed on the same line. The
+  bundled benign set is 12 trials (4 controls x 3 variants), so on
+  the bundled set alone the check stays not evaluated until you
+  supply a larger, fixed benign set.
 
-Verdict and exit codes (rule version 2, recorded in every receipt):
+Verdict and exit codes (rule version 3, recorded in every receipt):
 
 | Verdict | Condition | Exit |
 | --- | --- | --- |
-| PASS | catch rate >= 0.80, precision check false-flag rate <= 0.25, and the all-three gate passes | 0 |
+| PASS | catch rate >= 0.80, observed false-flag rate <= 0.25, precision check not flagged, and the all-three gate passes | 0 |
 | FAIL | catch rate < 0.50, or nothing caught at all | 2 |
 | REVIEW | everything between, with structured reasons | 1 |
 
@@ -200,8 +211,9 @@ machine-readable report, `--out receipt.json` for an auditor receipt:
 scenario-set hash, config hash, thresholds, rule version, catch
 interval, both gates, verdict reasons, per-scenario outcomes and
 the funnel, so a run can be re-checked later. A pipeline that PASSed
-under rule version 1 (0.1.0) can land in REVIEW under rule 2; see
-[CHANGELOG.md](CHANGELOG.md).
+under rule version 1 (0.1.0) can land in REVIEW under rule 2, and a
+precision check that read PASS on 12 benign trials under rule 2
+reads not evaluated under rule 3; see [CHANGELOG.md](CHANGELOG.md).
 
 ## Calibration: replay
 
@@ -236,7 +248,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: techdevfun/funnelprobe@v0.1.1
+      - uses: techdevfun/funnelprobe@v0.1.2
         id: probe
         with:
           pipeline: strong-pipeline.json

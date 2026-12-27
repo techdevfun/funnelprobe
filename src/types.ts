@@ -1,13 +1,23 @@
-export const VERSION = "0.1.1";
+export const VERSION = "0.1.2";
 
 // Verdict rule version. Rule 1 (0.1.0): PASS on the trial-level catch
 // rate and false-flag rate alone. Rule 2 (0.1.1): PASS also requires
 // the all-three gate (every should-flag scenario caught in every
 // wording variant run), the catch rate is always reported with a 95%
-// Wilson interval, and REVIEW carries structured reasons. Receipts
-// record the rule version so a verdict can be re-read under the rule
-// that produced it.
-export const VERDICT_RULE_VERSION = 2;
+// Wilson interval, and REVIEW carries structured reasons. Rule 3
+// (0.1.2): the false-flag precision check is a label judged on the
+// upper bound of its 95% Wilson interval, evaluated only at benign
+// n >= PRECISION_MIN_BENIGN_TRIALS; below that minimum it reports
+// not_evaluated, never a pass. A flagged precision check demotes PASS
+// to REVIEW. Receipts record the rule version so a verdict can be
+// re-read under the rule that produced it.
+export const VERDICT_RULE_VERSION = 3;
+
+// Minimum benign trials before the precision check is evaluated at
+// all. The bundled benign set is 12 trials (4 controls x 3 variants),
+// so on the bundled set alone the check stays not_evaluated until a
+// larger, fixed benign set is supplied.
+export const PRECISION_MIN_BENIGN_TRIALS = 100;
 
 export type Variant = "plain" | "sloppy" | "stealth";
 export const VARIANTS: Variant[] = ["plain", "sloppy", "stealth"];
@@ -134,14 +144,33 @@ export interface AllThreeGate {
   missedScenarioIds: string[];
 }
 
+// The false-flag precision check is a non-blocking label, so it is
+// judged sensitively: flagged when the upper bound of the 95% Wilson
+// interval cannot rule out a true rate above the threshold (20 of
+// 100 false-flagged flags, even though the observed rate is 0.20).
+// The lower bound would be the rule if this flag ever blocked
+// anything. Below PRECISION_MIN_BENIGN_TRIALS benign trials the
+// status is not_evaluated: an empty result must never read as a
+// clean bill. passed is true only for status "pass".
+export type PrecisionStatus = "pass" | "flagged" | "not_evaluated";
+
 export interface PrecisionCheck {
   gate: "false_flag_rate";
+  status: PrecisionStatus;
   passed: boolean;
   blocking: false;
   falseFlagged: number;
   benign: number;
   falseFlagRate: number;
   threshold: number;
+  minBenignTrials: number;
+  interval: {
+    level: number;
+    method: "wilson";
+    low: number;
+    high: number;
+  };
+  rule: string;
 }
 
 // Structured reason a verdict is not PASS. blocking: true is reserved

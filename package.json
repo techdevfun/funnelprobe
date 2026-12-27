@@ -1,6 +1,6 @@
 {
   "name": "funnelprobe",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Injection harness for agent monitoring pipelines: fire synthetic rogue-agent trajectories through your blocking classifier, async monitor and human queue, measure the funnel, and gate CI on PASS, REVIEW or FAIL. Zero runtime dependencies, CLI, MCP server and GitHub Action.",
   "type": "module",
   "bin": {

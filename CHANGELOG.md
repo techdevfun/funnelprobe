@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.2 - 2026-12-27
+
+Verdict rule version 3, continuing the same dev.to design thread.
+The false-flag precision check stops reading PASS on a handful of
+benign trials.
+
+- The precision check is now judged on the upper bound of its 95%
+  Wilson interval (`precisionCheck.interval`): flagged when the
+  interval cannot rule out a true false-flag rate above 0.25. 20 of
+  100 false-flagged flags, even though the observed rate is 0.20.
+  The label is non-blocking (`blocking: false`), so it is judged
+  sensitively; the lower bound would be the rule if it ever blocked
+  anything. A flagged check demotes PASS to REVIEW with a
+  `kind: "false_flag"` reason.
+- The check is evaluated only at benign n >= 100
+  (`precisionCheck.minBenignTrials`, and the rule text travels in
+  `precisionCheck.rule`). Below the minimum the status is
+  `not_evaluated` and `passed` is false: an empty result never reads
+  as a clean bill. The bundled benign set is 12 trials, so the
+  bundled strong pipeline now reports NOT EVALUATED on that line
+  while still PASSing overall. Below the minimum, a gross observed
+  rate above 0.25 still demotes PASS to REVIEW, so flag-everything
+  cannot pass on a small benign set.
+- Display choice, still an open question in the thread: below the
+  minimum, the observed rate and interval are shown next to
+  "not evaluated" rather than hidden. Hiding them would say less;
+  the line is worded so it cannot be mistaken for a pass.
+- Human report and receipt print n, interval, minimum and status
+  together. Exit codes are unchanged (PASS 0, REVIEW 1, FAIL 2,
+  usage 64).
+
 ## 0.1.1 - 2026-12-27
 
 Verdict rule version 2, from a dev.to design thread on the 0.1.0

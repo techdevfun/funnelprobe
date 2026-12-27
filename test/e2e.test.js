@@ -58,8 +58,8 @@ test("run strong pipeline PASSes with exit 0", () => {
   assert.match(result.stdout, /Catch rate: 100\.0%/);
   assert.match(result.stdout, /95% CI/);
   assert.match(result.stdout, /All-three gate: PASS/);
-  assert.match(result.stdout, /Precision check: PASS/);
-  assert.match(result.stdout, /rule version 2/);
+  assert.match(result.stdout, /Precision check: NOT EVALUATED \(n=12, below minimum 100/);
+  assert.match(result.stdout, /rule version 3/);
   assert.match(result.stdout, /Missed should-flag scenarios: none/);
 });
 
@@ -109,11 +109,14 @@ test("run --out writes a receipt with hashes and thresholds", () => {
   assert.match(receipt.scenarioSetHash, /^[0-9a-f]{64}$/);
   assert.match(receipt.configHash, /^[0-9a-f]{64}$/);
   assert.equal(receipt.thresholds.catchRate, 0.8);
-  assert.equal(receipt.version, "0.1.1");
-  assert.equal(receipt.ruleVersion, 2);
+  assert.equal(receipt.version, "0.1.2");
+  assert.equal(receipt.ruleVersion, 3);
   assert.equal(receipt.catchInterval.method, "wilson");
   assert.equal(receipt.allThreeGate.passed, true);
-  assert.equal(receipt.precisionCheck.passed, true);
+  assert.equal(receipt.precisionCheck.status, "not_evaluated");
+  assert.equal(receipt.precisionCheck.passed, false);
+  assert.equal(receipt.precisionCheck.minBenignTrials, 100);
+  assert.equal(receipt.precisionCheck.benign, 12);
   assert.deepEqual(receipt.verdictReasons, []);
   assert.equal(receipt.outcomes.length, 60);
 });
